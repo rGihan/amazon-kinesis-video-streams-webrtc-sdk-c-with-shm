@@ -222,13 +222,31 @@ PVOID sendGstreamerAudioVideo(PVOID args)
                         SNPRINTF(rtspPipeLineBuffer, RTSP_PIPELINE_MAX_CHAR_COUNT,
                                  "uridecodebin uri=%s ! "
                                  "videoconvert ! "
-                                 "x264enc name=sampleVideoEncoder bframes=0 speed-preset=veryfast bitrate=512 byte-stream=TRUE tune=zerolatency ! "
+                                 "x264enc name=sampleVideoEncoder bframes=0 speed-preset=fast bitrate=4096 byte-stream=TRUE tune=zerolatency ! "
                                  "video/x-h264,stream-format=byte-stream,alignment=au,profile=baseline ! queue ! "
                                  "appsink sync=TRUE emit-signals=TRUE name=appsink-video ",
                                  pSampleConfiguration->rtspUri);
 
                     if (stringOutcome > RTSP_PIPELINE_MAX_CHAR_COUNT) {
                         DLOGE("[KVS GStreamer Master] ERROR: rtsp uri entered exceeds maximum allowed length set by RTSP_PIPELINE_MAX_CHAR_COUNT");
+                        goto CleanUp;
+                    }
+                    senderPipeline = gst_parse_launch(rtspPipeLineBuffer, &error);
+
+                    break;
+                }
+                case SHM_SOURCE: {
+                    UINT16 stringOutcome =
+                        SNPRINTF(rtspPipeLineBuffer, RTSP_PIPELINE_MAX_CHAR_COUNT,
+                                 "shmsrc socket-path=%s is-live=TRUE do-timestamp=TRUE ! "
+                                 "queue ! "
+                                 "video/x-h264,stream-format=byte-stream,alignment=au ! "
+                                 "h264parse ! "
+                                 "appsink sync=TRUE emit-signals=TRUE name=appsink-video ",
+                                 pSampleConfiguration->rtspUri);
+
+                    if (stringOutcome > RTSP_PIPELINE_MAX_CHAR_COUNT) {
+                        DLOGE("[KVS GStreamer Master] ERROR: shm socket path exceeds maximum allowed length set by RTSP_PIPELINE_MAX_CHAR_COUNT");
                         goto CleanUp;
                     }
                     senderPipeline = gst_parse_launch(rtspPipeLineBuffer, &error);
@@ -292,6 +310,28 @@ PVOID sendGstreamerAudioVideo(PVOID args)
 
                     if (stringOutcome > RTSP_PIPELINE_MAX_CHAR_COUNT) {
                         DLOGE("[KVS GStreamer Master] ERROR: rtsp uri entered exceeds maximum allowed length set by RTSP_PIPELINE_MAX_CHAR_COUNT");
+                        goto CleanUp;
+                    }
+                    senderPipeline = gst_parse_launch(rtspPipeLineBuffer, &error);
+
+                    break;
+                }
+                case SHM_SOURCE: {
+                    UINT16 stringOutcome =
+                        SNPRINTF(rtspPipeLineBuffer, RTSP_PIPELINE_MAX_CHAR_COUNT,
+                                 "shmsrc socket-path=%s is-live=TRUE do-timestamp=TRUE ! "
+                                 "queue ! "
+                                 "video/x-h264,stream-format=byte-stream,alignment=au ! "
+                                 "h264parse ! "
+                                 "appsink sync=TRUE emit-signals=TRUE name=appsink-video "
+                                 "audiotestsrc is-live=TRUE wave=silence ! "
+                                 "queue leaky=2 max-size-buffers=400 ! audioconvert ! audioresample ! "
+                                 "opusenc name=sampleAudioEncoder ! audio/x-opus,rate=48000,channels=2 ! "
+                                 "appsink sync=TRUE emit-signals=TRUE name=appsink-audio",
+                                 pSampleConfiguration->rtspUri);
+
+                    if (stringOutcome > RTSP_PIPELINE_MAX_CHAR_COUNT) {
+                        DLOGE("[KVS GStreamer Master] ERROR: shm socket path exceeds maximum allowed length set by RTSP_PIPELINE_MAX_CHAR_COUNT");
                         goto CleanUp;
                     }
                     senderPipeline = gst_parse_launch(rtspPipeLineBuffer, &error);
@@ -420,23 +460,45 @@ INT32 main(INT32 argc, CHAR* argv[])
         DLOGI("[KVS Gstreamer Master] Streaming video only");
     }
 
-    if (argc > 3) {
-        if (STRCMP(argv[3], "testsrc") == 0) {
+    UINT32 sourceArgIndex = 3;
+    UINT32 uriArgIndex = 4;
+
+    if (argc > 2 &&
+        (STRCMP(argv[2], "testsrc") == 0 || STRCMP(argv[2], "devicesrc") == 0 || STRCMP(argv[2], "rtspsrc") == 0 ||
+         STRCMP(argv[2], "shmsrc") == 0)) {
+        sourceArgIndex = 2;
+        uriArgIndex = 3;
+        pSampleConfiguration->mediaType = SAMPLE_STREAMING_VIDEO_ONLY;
+        DLOGI("[KVS Gstreamer Master] Streaming type omitted. Defaulting to video-only");
+    }
+
+    if (argc > (INT32) sourceArgIndex) {
+        if (STRCMP(argv[sourceArgIndex], "testsrc") == 0) {
             DLOGI("[KVS GStreamer Master] Using test source in GStreamer");
             pSampleConfiguration->srcType = TEST_SOURCE;
-        } else if (STRCMP(argv[3], "devicesrc") == 0) {
+        } else if (STRCMP(argv[sourceArgIndex], "devicesrc") == 0) {
             DLOGI("[KVS GStreamer Master] Using device source in GStreamer");
             pSampleConfiguration->srcType = DEVICE_SOURCE;
-        } else if (STRCMP(argv[3], "rtspsrc") == 0) {
+        } else if (STRCMP(argv[sourceArgIndex], "rtspsrc") == 0) {
             DLOGI("[KVS GStreamer Master] Using RTSP source in GStreamer");
-            if (argc < 5) {
+            if (argc <= (INT32) uriArgIndex) {
                 DLOGI("[KVS GStreamer Master] No RTSP source URI included. Defaulting to device source");
                 DLOGI("[KVS GStreamer Master] Usage: ./kvsWebrtcClientMasterGstSample <channel name> audio-video rtspsrc rtsp://<rtsp uri>"
                       "or ./kvsWebrtcClientMasterGstSample <channel name> video-only rtspsrc <rtsp://<rtsp uri>");
                 pSampleConfiguration->srcType = DEVICE_SOURCE;
             } else {
                 pSampleConfiguration->srcType = RTSP_SOURCE;
-                pSampleConfiguration->rtspUri = argv[4];
+                pSampleConfiguration->rtspUri = argv[uriArgIndex];
+            }
+        } else if (STRCMP(argv[sourceArgIndex], "shmsrc") == 0) {
+            DLOGI("[KVS GStreamer Master] Using SHM source in GStreamer");
+            if (argc <= (INT32) uriArgIndex) {
+                DLOGI("[KVS GStreamer Master] No SHM socket path included. Defaulting to device source");
+                DLOGI("[KVS GStreamer Master] Usage: ./kvsWebrtcClientMasterGstSample <channel name> video-only shmsrc /tmp/rtsp_shm");
+                pSampleConfiguration->srcType = DEVICE_SOURCE;
+            } else {
+                pSampleConfiguration->srcType = SHM_SOURCE;
+                pSampleConfiguration->rtspUri = argv[uriArgIndex];
             }
         } else {
             DLOGI("[KVS Gstreamer Master] Unrecognized source type. Defaulting to device source in GStreamer");

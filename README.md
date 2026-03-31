@@ -301,14 +301,28 @@ Allowed audio-codec: opus (default codec if nothing is specified)
 Allowed video-codec: h264 (default codec if nothing is specified), h265
 
 #### Sample: kvsWebrtcClientMasterGstSample
-This application can send media from a GStreamer pipeline using test H264/Opus frames, device `autovideosrc` and `autoaudiosrc` input, or a received RTSP stream. It also will playback incoming audio via an `autoaudiosink`. To run:
+This application can send media from a GStreamer pipeline using test H264/Opus frames, device `autovideosrc` and `autoaudiosrc` input, a received RTSP stream, or shared-memory input via `shmsrc`. It also will playback incoming audio via an `autoaudiosink`. To run:
 ```shell
 ./samples/kvsWebrtcClientMasterGstSample <channelName> <mediaType> <sourceType>
 ```
-Pass the desired media and source type when running the sample. The mediaType can be `audio-video` or `video-only`. To use the **Storage For WebRTC** feature, use `audio-video-storage` as the mediaType. The source type can be `testsrc`, `devicesrc`, or `rtspsrc`. Specify the RTSP URI if using `rtspsrc`:
+Pass the desired media and source type when running the sample. The mediaType can be `audio-video` or `video-only`. To use the **Storage For WebRTC** feature, use `audio-video-storage` as the mediaType. The source type can be `testsrc`, `devicesrc`, `rtspsrc`, or `shmsrc`.
+
+Specify the RTSP URI if using `rtspsrc`:
 
 ```shell
 ./samples/kvsWebrtcClientMasterGstSample <channelName> <mediaType> rtspsrc rtsp://<rtspUri>
+```
+
+Specify the SHM socket path if using `shmsrc`:
+
+```shell
+./samples/kvsWebrtcClientMasterGstSample <channelName> <mediaType> shmsrc /tmp/rtsp_shm
+```
+
+You can also omit `<mediaType>` for shorthand source-only invocation (defaults to `video-only`):
+
+```shell
+./samples/kvsWebrtcClientMasterGstSample <channelName> shmsrc /tmp/rtsp_shm
 ```
 
 Using the testsrc with audio and video-codec
